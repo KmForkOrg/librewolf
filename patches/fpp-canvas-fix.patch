@@ -42,3 +42,149 @@ index 17bfd469748..f0582010bed 100644
      return ImageExtraction::Randomize;
    }
  
+diff --git a/dom/base/StructuredCloneHolder.cpp b/dom/base/StructuredCloneHolder.cpp
+index 6bd9ab6c13..2138ed3a33 100644
+--- a/dom/base/StructuredCloneHolder.cpp
++++ b/dom/base/StructuredCloneHolder.cpp
+@@ -1169,7 +1169,7 @@ JSObject* StructuredCloneHolder::CustomReadHandler(
+     return ClonedErrorHolder::ReadStructuredClone(aCx, aReader, this);
+   }
+ 
+-  if (VideoFrame::PrefEnabled(aCx) && aTag == SCTAG_DOM_VIDEOFRAME &&
++  if (VideoFrame::PrefEnabled(aCx, global) && aTag == SCTAG_DOM_VIDEOFRAME &&
+       CloneScope() == StructuredCloneScope::SameProcess &&
+       aCloneDataPolicy.areIntraClusterClonableSharedObjectsAllowed()) {
+     if (VideoFrame_Binding::ConstructorEnabled(aCx, global)) {
+@@ -1329,7 +1329,7 @@ bool StructuredCloneHolder::CustomWriteHandler(
+   }
+ 
+   // See if this is a VideoFrame object.
+-  if (VideoFrame::PrefEnabled(aCx)) {
++  if (VideoFrame::PrefEnabled(aCx, JS::CurrentGlobalOrNull(aCx))) {
+     VideoFrame* videoFrame = nullptr;
+     if (NS_SUCCEEDED(UNWRAP_OBJECT(VideoFrame, &obj, videoFrame))) {
+       SameProcessScopeRequired(aSameProcessScopeRequired);
+@@ -1558,7 +1558,7 @@ StructuredCloneHolder::CustomReadTransferHandler(
+                                             aReturnObject);
+   }
+ 
+-  if (VideoFrame::PrefEnabled(aCx) && aTag == SCTAG_DOM_VIDEOFRAME &&
++  if (VideoFrame::PrefEnabled(aCx, global) && aTag == SCTAG_DOM_VIDEOFRAME &&
+       CloneScope() == StructuredCloneScope::SameProcess &&
+       aCloneDataPolicy.areIntraClusterClonableSharedObjectsAllowed()) {
+     MOZ_ASSERT(aContent);
+@@ -1740,7 +1740,7 @@ StructuredCloneHolder::CustomWriteTransferHandler(
+         return true;
+       }
+ 
+-      if (VideoFrame::PrefEnabled(aCx)) {
++      if (VideoFrame::PrefEnabled(aCx, JS::CurrentGlobalOrNull(aCx))) {
+         VideoFrame* videoFrame = nullptr;
+         rv = UNWRAP_OBJECT(VideoFrame, &obj, videoFrame);
+         if (NS_SUCCEEDED(rv)) {
+@@ -2030,7 +2030,7 @@ bool StructuredCloneHolder::CustomCanTransferHandler(
+     }
+   }
+ 
+-  if (VideoFrame::PrefEnabled(aCx)) {
++  if (VideoFrame::PrefEnabled(aCx, JS::CurrentGlobalOrNull(aCx))) {
+     VideoFrame* videoframe = nullptr;
+     nsresult rv = UNWRAP_OBJECT(VideoFrame, &obj, videoframe);
+     if (NS_SUCCEEDED(rv)) {
+diff --git a/dom/media/webcodecs/VideoFrame.cpp b/dom/media/webcodecs/VideoFrame.cpp
+index 0c21ec3282..bde13b00b7 100644
+--- a/dom/media/webcodecs/VideoFrame.cpp
++++ b/dom/media/webcodecs/VideoFrame.cpp
+@@ -1460,7 +1460,7 @@ JSObject* VideoFrame::WrapObject(JSContext* aCx,
+ bool VideoFrame::PrefEnabled(JSContext* aCx, JSObject* aObj) {
+   return (StaticPrefs::dom_media_webcodecs_enabled() ||
+           StaticPrefs::dom_media_webcodecs_image_decoder_enabled()) &&
+-         !nsRFPService::IsWebCodecsRFPTargetEnabled(aCx);
++         !nsRFPService::IsWebCodecsRFPTargetEnabled(aObj);
+ }
+ 
+ // The following constructors are defined in
+diff --git a/dom/media/webcodecs/VideoFrame.h b/dom/media/webcodecs/VideoFrame.h
+index 5acc12e635..3721ea2485 100644
+--- a/dom/media/webcodecs/VideoFrame.h
++++ b/dom/media/webcodecs/VideoFrame.h
+@@ -100,7 +100,7 @@ class VideoFrame final : public nsISupports,
+   JSObject* WrapObject(JSContext* aCx,
+                        JS::Handle<JSObject*> aGivenProto) override;
+ 
+-  static bool PrefEnabled(JSContext* aCx, JSObject* aObj = nullptr);
++  static bool PrefEnabled(JSContext* aCx, JSObject* aObj);
+ 
+   static already_AddRefed<VideoFrame> Constructor(
+       const GlobalObject& aGlobal, HTMLImageElement& aImageElement,
+diff --git a/toolkit/components/resistfingerprinting/nsRFPService.cpp b/toolkit/components/resistfingerprinting/nsRFPService.cpp
+index 6ce393b112..d266ff2d56 100644
+--- a/toolkit/components/resistfingerprinting/nsRFPService.cpp
++++ b/toolkit/components/resistfingerprinting/nsRFPService.cpp
+@@ -3250,7 +3250,7 @@ bool nsRFPService::ExposeWebCodecsAPI(JSContext* aCx, JSObject* aObj) {
+     return false;
+   }
+ 
+-  return !IsWebCodecsRFPTargetEnabled(aCx);
++  return !IsWebCodecsRFPTargetEnabled(aObj);
+ }
+ 
+ /* static */
+@@ -3260,35 +3260,21 @@ bool nsRFPService::ExposeWebCodecsAPIImageDecoder(JSContext* aCx,
+     return false;
+   }
+ 
+-  return !IsWebCodecsRFPTargetEnabled(aCx);
++  return !IsWebCodecsRFPTargetEnabled(aObj);
+ }
+ 
+ /* static */
+-bool nsRFPService::IsWebCodecsRFPTargetEnabled(JSContext* aCx) {
+-  if (!nsContentUtils::ShouldResistFingerprinting("Efficiency check",
+-                                                  RFPTarget::WebCodecs)) {
+-    return false;
+-  }
+-
+-  // We know that the RFPTarget::WebCodecs is enabled, check if principal
+-  // is exempted.
++bool nsRFPService::IsWebCodecsRFPTargetEnabled(JSObject* aObj) {
++  nsCOMPtr<nsIGlobalObject> global =
++    aObj ? xpc::NativeGlobal(aObj) : nullptr;
+ 
+-  if (NS_WARN_IF(!aCx)) {
+-    MOZ_LOG(gResistFingerprintingLog, LogLevel::Warning,
+-            ("nsRFPService::IsWebCodecsRFPTargetEnabled called with null "
+-             "JSContext"));
+-    return true;
++  if (NS_WARN_IF(!global)) {
++    return nsContentUtils::ShouldResistFingerprinting(
++        "Null global", RFPTarget::WebCodecs);
+   }
+ 
+-  // Once bug 1973966 is resolved, we can replace this section with just
+-  // nsIPrincipal* principal = nsContentUtils::SubjectPrincipal(aCx);
+-  JS::Realm* realm = js::GetContextRealm(aCx);
+-  MOZ_ASSERT(realm);
+-  JSPrincipals* principals = JS::GetRealmPrincipals(realm);
+-  nsIPrincipal* principal = nsJSPrincipals::get(principals);
+-
+-  return nsContentUtils::ShouldResistFingerprinting_dangerous(
+-      principal, "Principal is the best context we have", RFPTarget::WebCodecs);
++  return nsContentUtils::ShouldResistFingerprinting(
++      global, RFPTarget::WebCodecs);
+ }
+ 
+ uint32_t nsRFPService::CollapseMaxTouchPoints(uint32_t aMaxTouchPoints) {
+diff --git a/toolkit/components/resistfingerprinting/nsRFPService.h b/toolkit/components/resistfingerprinting/nsRFPService.h
+index de2572944f..5028e79b8c 100644
+--- a/toolkit/components/resistfingerprinting/nsRFPService.h
++++ b/toolkit/components/resistfingerprinting/nsRFPService.h
+@@ -607,7 +607,7 @@ class nsRFPService final : public nsIObserver, public nsIRFPService {
+ 
+   static bool ExposeWebCodecsAPI(JSContext* aCx, JSObject* aObj);
+   static bool ExposeWebCodecsAPIImageDecoder(JSContext* aCx, JSObject* aObj);
+-  static bool IsWebCodecsRFPTargetEnabled(JSContext* aCx);
++  static bool IsWebCodecsRFPTargetEnabled(JSObject* aObj);
+ 
+   static uint32_t CollapseMaxTouchPoints(uint32_t aMaxTouchPoints);
+ 
