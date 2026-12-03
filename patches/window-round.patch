@@ -1,16 +1,56 @@
 Fixes wrong rounding behavior with RFP on GTK platforms
 ---
+diff --git a/widget/gtk/nsWindow.cpp b/widget/gtk/nsWindow.cpp
+index aac3ef8b896..129caacb260 100644
+--- a/widget/gtk/nsWindow.cpp
++++ b/widget/gtk/nsWindow.cpp
+@@ -863,6 +863,8 @@ bool nsWindow::ToplevelUsesCSD() const {
+   return GetGtkCSDEnv() == GtkCsd::One;
+ }
+ 
++bool nsWindow::UsesClientSideDecorations() const { return ToplevelUsesCSD(); }
++
+ bool nsWindow::DrawsToCSDTitlebar() const {
+   return mGtkWindowDecoration == GTK_DECORATION_CLIENT && mDrawInTitlebar;
+ }
+diff --git a/widget/gtk/nsWindow.h b/widget/gtk/nsWindow.h
+index 9df2b5b19af..b1286ebd7c9 100644
+--- a/widget/gtk/nsWindow.h
++++ b/widget/gtk/nsWindow.h
+@@ -632,6 +632,7 @@ class nsWindow : public nsIWidget {
+ 
+   bool DrawsToCSDTitlebar() const;
+   bool ToplevelUsesCSD() const;
++  bool UsesClientSideDecorations() const override;
+ 
+   void CreateAndPutGdkScrollEvent(mozilla::LayoutDeviceIntPoint aPoint,
+                                   double aDeltaX, double aDeltaY);
+diff --git a/widget/nsIWidget.h b/widget/nsIWidget.h
+index 2c181543e24..ce129613535 100644
+--- a/widget/nsIWidget.h
++++ b/widget/nsIWidget.h
+@@ -945,6 +945,9 @@ class nsIWidget : public nsSupportsWeakReference {
+   /** Whether to extend the client area into the titlebar. */
+   virtual void SetCustomTitlebar(bool) {}
+ 
++  /** Whether this top-level widget uses client-side decorations. */
++  virtual bool UsesClientSideDecorations() const { return false; }
++
+   /**
+    * Sets the region around the edges of the window that can be dragged to
+    * resize the window. All four sides of the window will get the same margin.
 diff --git a/xpfe/appshell/AppWindow.cpp b/xpfe/appshell/AppWindow.cpp
-index f4a03d3955..0568feb5df 100644
+index cea461b787c..66b8d99e632 100644
 --- a/xpfe/appshell/AppWindow.cpp
 +++ b/xpfe/appshell/AppWindow.cpp
-@@ -1044,6 +1044,11 @@ NS_IMETHODIMP AppWindow::ForceRoundedDimensions() {
+@@ -994,6 +994,12 @@ NS_IMETHODIMP AppWindow::ForceRoundedDimensions() {
    // Calculate the chrome UI size.
    CSSIntSize chromeSizeCSS = windowSizeCSS - contentSizeCSS;
  
 +#ifdef MOZ_WIDGET_GTK
-+  chromeSizeCSS.height -=
-+      GetOuterToInnerSizeDifferenceInCSSPixels(mWindow, scale).height;
++  if (mWindow->UsesClientSideDecorations()) {
++    chromeSizeCSS -= GetOuterToInnerSizeDifferenceInCSSPixels(mWindow, scale);
++  }
 +#endif
 +
    CSSIntSize targetSizeCSS;
