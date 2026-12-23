@@ -5,3 +5,4 @@ urlbar-webgl-notification-anchor =
     .tooltiptext = Administra els permisos de creació d'un context WebGL
 urlbar-webgl-blocked =
     .tooltiptext = Has blocat la creació d'un context WebGL per a aquest lloc web.
+panel-enable-jit = Activa JavaScript JIT
